@@ -50,6 +50,16 @@ impl FitMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideshowTransition {
+    #[default]
+    Disabled,
+    Crossfade {
+        duration_ms: u64,
+    },
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WallpaperMode {
@@ -64,6 +74,8 @@ pub enum WallpaperMode {
         interval_seconds: u64,
         #[serde(default)]
         order: SlideshowOrder,
+        #[serde(default)]
+        transition: SlideshowTransition,
     },
 }
 
@@ -102,6 +114,7 @@ impl Default for AppConfig {
 pub struct Paths {
     pub config_file: PathBuf,
     pub color_cache: PathBuf,
+    pub transition_cache: PathBuf,
 }
 
 impl Paths {
@@ -115,6 +128,7 @@ impl Paths {
         Ok(Self {
             config_file: config_dir.join("config.json"),
             color_cache,
+            transition_cache: dirs.cache_dir().join("transitions"),
         })
     }
 }
@@ -187,7 +201,12 @@ mod tests {
         config.monitors.insert(
             "monitor-a".into(),
             MonitorConfig {
-                mode: WallpaperMode::Color { rgb: [1, 2, 3] },
+                mode: WallpaperMode::Slideshow {
+                    folder: "images".into(),
+                    interval_seconds: 900,
+                    order: SlideshowOrder::Random,
+                    transition: SlideshowTransition::Crossfade { duration_ms: 1250 },
+                },
                 current_image: None,
                 remaining_shuffle_deck: Vec::new(),
             },
@@ -213,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_slideshow_defaults_to_random_order() {
+    fn legacy_slideshow_defaults_to_random_order_and_disabled_transition() {
         let json = r#"{"kind":"slideshow","folder":"images","interval_seconds":900}"#;
         let mode: WallpaperMode = serde_json::from_str(json).unwrap();
         assert_eq!(
@@ -222,6 +241,7 @@ mod tests {
                 folder: "images".into(),
                 interval_seconds: 900,
                 order: SlideshowOrder::Random,
+                transition: SlideshowTransition::Disabled,
             }
         );
     }

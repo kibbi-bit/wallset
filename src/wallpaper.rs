@@ -1444,7 +1444,7 @@ mod tests {
         }
         let calls = controller.backend.calls.borrow();
         assert_eq!(calls.len(), 8);
-        for (pair, alpha) in calls.chunks_exact(2).zip([0, 5, 10, 15]) {
+        for (pair, alpha) in calls.as_chunks::<2>().0.iter().zip([0, 5, 10, 15]) {
             assert_eq!(
                 pair,
                 &[

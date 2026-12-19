@@ -44,16 +44,18 @@ impl Frame<'_> {
 
     pub fn draw_bgra(&self, pixels: &mut [u8]) {
         for ((destination, current), target) in pixels
-            .chunks_exact_mut(4)
-            .zip(self.current.as_raw().chunks_exact(3))
-            .zip(self.target.as_raw().chunks_exact(3))
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(self.current.as_raw().as_chunks::<3>().0)
+            .zip(self.target.as_raw().as_chunks::<3>().0)
         {
-            destination.copy_from_slice(&[
+            *destination = [
                 mix(current[2], target[2], self.alpha),
                 mix(current[1], target[1], self.alpha),
                 mix(current[0], target[0], self.alpha),
                 255,
-            ]);
+            ];
         }
     }
 }

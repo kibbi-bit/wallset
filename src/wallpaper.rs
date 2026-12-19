@@ -142,6 +142,19 @@ fn path_wide(value: &Path) -> Vec<u16> {
     value.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
+fn collect_monitors(
+    count: u32,
+    mut discover: impl FnMut(u32) -> Result<Option<MonitorInfo>, String>,
+) -> Vec<MonitorInfo> {
+    let mut monitors = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        if let Ok(Some(monitor)) = discover(index) {
+            monitors.push(monitor);
+        }
+    }
+    monitors
+}
+
 unsafe fn take_pwstr(value: PWSTR) -> Result<String, String> {
     let result = unsafe { value.to_string() }.map_err(|error| error.to_string());
     unsafe { CoTaskMemFree(Some(value.as_ptr().cast())) };
@@ -155,8 +168,7 @@ impl WallpaperBackend for WindowsWallpaper {
                 .api
                 .GetMonitorDevicePathCount()
                 .map_err(|error| error.to_string())?;
-            let mut monitors = Vec::with_capacity(count as usize);
-            for index in 0..count {
+            Ok(collect_monitors(count, |index| {
                 let id = take_pwstr(
                     self.api
                         .GetMonitorDevicePathAt(index)
@@ -172,6 +184,9 @@ impl WallpaperBackend for WindowsWallpaper {
                     .api
                     .GetMonitorRECT(PCWSTR(id_wide.as_ptr()))
                     .map_err(|error| error.to_string())?;
+                if right <= left || bottom <= top {
+                    return Ok(None);
+                }
                 let wallpaper = self
                     .api
                     .GetWallpaper(PCWSTR(id_wide.as_ptr()))
@@ -180,7 +195,7 @@ impl WallpaperBackend for WindowsWallpaper {
                     .filter(|value| !value.is_empty())
                     .map(PathBuf::from);
                 let primary = left == 0 && top == 0;
-                monitors.push(MonitorInfo {
+                Ok(Some(MonitorInfo {
                     id,
                     name: format!(
                         "Display {}{}",
@@ -190,9 +205,8 @@ impl WallpaperBackend for WindowsWallpaper {
                     detail: format!("{} × {}", right - left, bottom - top),
                     current_wallpaper: wallpaper,
                     available: true,
-                });
-            }
-            Ok(monitors)
+                }))
+            }))
         }
     }
 
@@ -607,6 +621,25 @@ mod tests {
 
     use super::*;
     use crate::config::SlideshowOrder;
+
+    #[test]
+    fn detached_monitor_does_not_hide_connected_monitor() {
+        let connected = MonitorInfo {
+            id: "connected".into(),
+            name: "Connected".into(),
+            detail: "1920 × 1080".into(),
+            current_wallpaper: None,
+            available: true,
+        };
+
+        let monitors = collect_monitors(2, |index| match index {
+            0 => Ok(Some(connected.clone())),
+            1 => Err("GetMonitorRECT failed for detached monitor".into()),
+            _ => unreachable!(),
+        });
+
+        assert_eq!(monitors, [connected]);
+    }
 
     #[derive(Debug, PartialEq)]
     enum BackendCall {

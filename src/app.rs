@@ -4,6 +4,7 @@ use std::{
 };
 
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
+use windows::Win32::Foundation::RECT;
 
 use crate::{
     AboutWindow, AppTray, AppWindow, MonitorRow, WallpaperKind,
@@ -68,6 +69,9 @@ pub fn run(instance: InstanceGuard) -> Result<(), Box<dyn std::error::Error>> {
     config.launch_at_login = startup::is_enabled();
 
     let window = AppWindow::new()?;
+    if let Ok(height) = available_client_height() {
+        window.set_available_height(height);
+    }
     let about = AboutWindow::new()?;
     let tray = AppTray::new()?;
     about.set_wallset_version(env!("CARGO_PKG_VERSION").into());
@@ -131,6 +135,44 @@ fn wire_about(window: &AppWindow, about: &AboutWindow, tray: &AppTray) {
             let _ = about.hide();
         }
     });
+}
+
+// Before the first show there is no native window to measure. Use the primary
+// work area for the initial preference, then let Slint follow actual resizes.
+fn available_client_height() -> windows::core::Result<f32> {
+    use windows::Win32::UI::{
+        HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem},
+        WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW, WS_OVERLAPPEDWINDOW},
+    };
+
+    let mut work = RECT::default();
+    let mut frame = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT. Both output rectangles are
+    // exclusively borrowed for the synchronous calls and contain no pointers.
+    let dpi = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut work).cast()),
+            Default::default(),
+        )?;
+        let dpi = GetDpiForSystem();
+        AdjustWindowRectExForDpi(
+            &mut frame,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            Default::default(),
+            dpi,
+        )?;
+        dpi
+    };
+    Ok(logical_client_height(work, frame, dpi))
+}
+
+fn logical_client_height(work: RECT, frame: RECT, dpi: u32) -> f32 {
+    let pixels = (work.bottom - work.top) - (frame.bottom - frame.top);
+    // Round down so the scaled window frame fits entirely within the work area.
+    (pixels as f32 * 96.0 / dpi as f32).floor()
 }
 
 fn watch_activation(window: &AppWindow, event: windows::Win32::Foundation::HANDLE) {
@@ -481,6 +523,33 @@ fn draft_from_window(window: &AppWindow) -> WallpaperDraft {
 mod tests {
     use super::*;
     use crate::config::{MonitorConfig, SlideshowTransition};
+
+    #[test]
+    fn client_height_excludes_the_scaled_frame_and_rounds_down() {
+        // Simulate a 1080px display with a top taskbar at 100%, 125% and 150%.
+        // At 125% and 150% the client heights are 776.8 and 632.67 logical pixels.
+        for (dpi, taskbar, frame_top, frame_bottom, expected) in [
+            (96, 48, -31, 8, 993.),
+            (120, 60, -39, 10, 776.),
+            (144, 72, -47, 12, 632.),
+        ] {
+            let work = RECT {
+                top: taskbar,
+                bottom: 1080,
+                ..Default::default()
+            };
+            let frame = RECT {
+                top: frame_top,
+                bottom: frame_bottom,
+                ..Default::default()
+            };
+            assert_eq!(
+                logical_client_height(work, frame, dpi),
+                expected,
+                "{dpi} DPI"
+            );
+        }
+    }
 
     #[test]
     fn slideshow_advances_keep_the_current_wallpaper_draft() {

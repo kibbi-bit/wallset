@@ -5,6 +5,8 @@ mod config;
 mod crossfade;
 mod desktop_overlay;
 mod instance;
+#[cfg(all(test, debug_assertions))]
+mod layout_tests;
 mod monitor_registry;
 mod slideshow;
 mod startup;

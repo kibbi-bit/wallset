@@ -5255,6 +5255,7 @@ name = "wallset"
 version = "1.0.0"
 dependencies = [
  "directories",
+ "i-slint-backend-testing",
  "image",
  "rand",
  "rfd",

@@ -32,3 +32,6 @@ windows = { version = "0.62", features = [
 
 [build-dependencies]
 slint-build = "1.17"
+
+[dev-dependencies]
+i-slint-backend-testing = "1.17"

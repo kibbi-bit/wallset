@@ -126,7 +126,7 @@ export component AppWindow inherits Window {
                 }
             }
 
-            Rectangle {
+            settings := Rectangle {
                 background: Palette.alternate-background;
                 border-radius: 8px;
                 horizontal-stretch: 1;
@@ -276,7 +276,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        HorizontalBox {
+        footer := HorizontalBox {
             vertical-stretch: 0;
             alignment: space-between;
             CheckBox {

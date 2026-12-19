@@ -34,6 +34,60 @@ pub struct Slideshow {
     pub remaining_deck: Vec<PathBuf>,
 }
 
+enum CandidateOrder {
+    DateAdded(std::vec::IntoIter<PathBuf>),
+    Random {
+        current: Option<PathBuf>,
+        images: Vec<ImageFile>,
+        attempts_left: usize,
+    },
+}
+
+pub struct Candidates {
+    order: CandidateOrder,
+    remaining_deck: Vec<PathBuf>,
+}
+
+impl Candidates {
+    fn new(slideshow: &Slideshow, images: Vec<ImageFile>) -> Result<Self, String> {
+        if images.is_empty() {
+            return Err("The slideshow folder is empty".into());
+        }
+        let order = match slideshow.order {
+            SlideshowOrder::DateAdded => CandidateOrder::DateAdded(
+                date_added_candidates(images, slideshow.current_image.as_deref()).into_iter(),
+            ),
+            SlideshowOrder::Random => CandidateOrder::Random {
+                current: slideshow.current_image.clone(),
+                attempts_left: images.len(),
+                images,
+            },
+        };
+        Ok(Self {
+            order,
+            remaining_deck: slideshow.remaining_deck.clone(),
+        })
+    }
+
+    pub fn next(&mut self) -> Option<PathBuf> {
+        match &mut self.order {
+            CandidateOrder::DateAdded(paths) => paths.next(),
+            CandidateOrder::Random {
+                current,
+                images,
+                attempts_left,
+            } => {
+                *attempts_left = attempts_left.checked_sub(1)?;
+                next_random_image(images, current.as_deref(), &mut self.remaining_deck)
+            }
+        }
+    }
+
+    pub fn into_deck(self) -> Vec<PathBuf> {
+        self.remaining_deck
+    }
+}
+
 pub struct Lifecycle<C = FileSystemCatalog> {
     catalog: C,
     deadlines: BTreeMap<String, Instant>,
@@ -121,6 +175,7 @@ impl<C: ImageCatalog> Lifecycle<C> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn advance(
         &mut self,
         monitor_id: &str,
@@ -153,7 +208,7 @@ impl<C: ImageCatalog> Lifecycle<C> {
         due
     }
 
-    fn schedule(&mut self, monitor_id: &str, now: Instant, interval_seconds: u64) {
+    pub fn schedule(&mut self, monitor_id: &str, now: Instant, interval_seconds: u64) {
         self.deadlines.insert(
             monitor_id.to_owned(),
             now + Duration::from_secs(interval_seconds),
@@ -175,35 +230,20 @@ impl<C: ImageCatalog> Lifecycle<C> {
         images: Vec<ImageFile>,
         apply: &mut impl FnMut(&Path) -> Result<(), String>,
     ) -> Result<(), String> {
-        if images.is_empty() {
-            return Err("The slideshow folder is empty".into());
-        }
-        match slideshow.order {
-            SlideshowOrder::DateAdded => {
-                for next in date_added_candidates(images, slideshow.current_image.as_deref()) {
-                    if apply(&next).is_ok() {
-                        slideshow.current_image = Some(next);
-                        return Ok(());
-                    }
-                }
-            }
-            SlideshowOrder::Random => {
-                for _ in 0..images.len() {
-                    let Some(next) = next_random_image(
-                        &images,
-                        slideshow.current_image.as_deref(),
-                        &mut slideshow.remaining_deck,
-                    ) else {
-                        break;
-                    };
-                    if apply(&next).is_ok() {
-                        slideshow.current_image = Some(next);
-                        return Ok(());
-                    }
-                }
+        let mut candidates = Candidates::new(slideshow, images)?;
+        while let Some(next) = candidates.next() {
+            if apply(&next).is_ok() {
+                slideshow.current_image = Some(next);
+                slideshow.remaining_deck = candidates.into_deck();
+                return Ok(());
             }
         }
+        slideshow.remaining_deck = candidates.into_deck();
         Err("No slideshow image could be applied".into())
+    }
+
+    pub fn candidates(&self, slideshow: &Slideshow) -> Result<Candidates, String> {
+        Candidates::new(slideshow, self.catalog.images(&slideshow.folder)?)
     }
 }
 

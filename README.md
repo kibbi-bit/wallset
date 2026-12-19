@@ -10,10 +10,15 @@ Wallset is a small Windows 11 wallpaper manager written in Rust with a Slint UI.
 
 - Independent picture, color, and slideshow configuration per physical monitor
 - Slideshow ordering by newest date added or a no-repeat randomized deck, with custom intervals
+- Optional per-monitor slideshow crossfades for timed advances and Next
 - Shared Fill, Fit, Stretch, Center, or Tile positioning
 - Monitor hot-plug detection with saved configuration restoration
 - Optional launch at Windows sign-in
 - No registry wallpaper hacks: monitor wallpapers are applied through `IDesktopWallpaper`
+
+## Slideshows
+
+Choose a folder, an order, and an interval for each monitor. Enable **Crossfade** and enter a duration from 0.2 to 5.0 seconds to blend images on timed advances and when using **Next now** or the tray command. Crossfade is off by default and respects the Windows animation setting. Applying a slideshow and restoring it at startup or reconnect switches wallpapers immediately. Wallset draws the blend in a temporary window behind the desktop icons and switches directly if Explorer cannot host that window.
 
 ## Build and run
 

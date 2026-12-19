@@ -2,6 +2,8 @@
 
 mod app;
 mod config;
+mod crossfade;
+mod desktop_overlay;
 mod instance;
 mod monitor_registry;
 mod slideshow;

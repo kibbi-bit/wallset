@@ -16,6 +16,10 @@ _Avoid_: Wallpaper kind, source type
 A wallpaper mode that selects images from one folder by date added or using a persisted no-repeat deck, and advances on a per-monitor interval.
 _Avoid_: Rotation, playlist
 
+**Slideshow transition**:
+The optional visual change between the current and next image when a slideshow advances.
+_Avoid_: Animation, effect
+
 **Wallpaper draft**:
 The editable wallpaper mode shown for the selected monitor before it is applied.
 _Avoid_: Form state, pending settings

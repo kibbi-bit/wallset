@@ -30,6 +30,8 @@ export component AppWindow inherits Window {
     in property <color> preview-color: #2563EB;
     in-out property <string> draft-interval-value: "15";
     in-out property <int> draft-interval-unit: 0;
+    in-out property <bool> draft-crossfade: false;
+    in-out property <string> draft-crossfade-seconds: "1.0";
     in-out property <int> draft-slideshow-order: 0;
     in-out property <int> fit-index: 0;
     in-out property <bool> launch-at-login: false;
@@ -228,6 +230,21 @@ export component AppWindow inherits Window {
                             }
                             ComboBox { model: ["minutes", "hours"]; current-index <=> root.draft-interval-unit; selected(_) => { root.draft-changed(); } width: 120px; }
                             Button { text: "Next now"; clicked => { root.next-wallpaper(); } }
+                        }
+                        HorizontalBox {
+                            spacing: 8px;
+                            CheckBox {
+                                text: "Crossfade";
+                                checked <=> root.draft-crossfade;
+                                toggled => { root.draft-changed(); }
+                            }
+                            LineEdit {
+                                text: root.draft-crossfade-seconds;
+                                enabled: root.draft-crossfade;
+                                edited(text) => { root.draft-crossfade-seconds = text; root.draft-changed(); }
+                                width: 90px;
+                            }
+                            Text { text: "seconds (0.2 to 5.0)"; vertical-alignment: center; }
                         }
                     }
 

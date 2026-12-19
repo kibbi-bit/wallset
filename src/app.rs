@@ -21,6 +21,44 @@ struct UiState {
     selected_id: Option<String>,
 }
 
+impl UiState {
+    fn selected_draft(&self) -> WallpaperDraft {
+        let Some(id) = &self.selected_id else {
+            return WallpaperDraft::Current { path: None };
+        };
+        if let Some(config) = self.config.monitors.get(id) {
+            return WallpaperDraft::from_mode(&config.mode);
+        }
+        let path = self
+            .monitors
+            .iter()
+            .find(|monitor| &monitor.id == id)
+            .and_then(|monitor| monitor.current_wallpaper.clone());
+        WallpaperDraft::Current { path }
+    }
+
+    fn accept_state(
+        &mut self,
+        monitors: Vec<MonitorInfo>,
+        config: AppConfig,
+    ) -> Option<WallpaperDraft> {
+        let previous_draft = self.selected_draft();
+        let selection = self
+            .selected_id
+            .as_ref()
+            .filter(|id| monitors.iter().any(|monitor| &monitor.id == *id))
+            .cloned()
+            .or_else(|| monitors.first().map(|monitor| monitor.id.clone()));
+        let selection_changed = selection != self.selected_id;
+        self.selected_id = selection;
+        self.monitors = monitors;
+        self.config = config;
+
+        let draft = self.selected_draft();
+        (selection_changed || previous_draft != draft).then_some(draft)
+    }
+}
+
 pub fn run(instance: InstanceGuard) -> Result<(), Box<dyn std::error::Error>> {
     let paths = Paths::discover()?;
     let mut config = AppConfig::load(&paths.config_file).unwrap_or_else(|error| {
@@ -41,7 +79,7 @@ pub fn run(instance: InstanceGuard) -> Result<(), Box<dyn std::error::Error>> {
         ..UiState::default()
     }));
     let (event_tx, event_rx) = mpsc::channel();
-    let command_tx = wallpaper::spawn(paths, config, event_tx);
+    let (command_tx, wallpaper_worker) = wallpaper::spawn(paths, config, event_tx);
 
     wire_window(&window, Arc::clone(&state), command_tx.clone());
     wire_about(&window, &about, &tray);
@@ -52,13 +90,19 @@ pub fn run(instance: InstanceGuard) -> Result<(), Box<dyn std::error::Error>> {
     window
         .window()
         .on_close_requested(|| CloseRequestResponse::HideWindow);
-    tray.show()?;
-    if !std::env::args().any(|argument| argument == "--background") {
-        window.show()?;
-    }
-    slint::run_event_loop()?;
+    let ui_result = (|| {
+        tray.show()?;
+        if !std::env::args().any(|argument| argument == "--background") {
+            window.show()?;
+        }
+        slint::run_event_loop()
+    })();
     let _ = command_tx.send(Command::Stop);
+    wallpaper_worker
+        .join()
+        .map_err(|_| "The wallpaper controller stopped unexpectedly")?;
     drop(instance);
+    ui_result?;
     Ok(())
 }
 
@@ -267,10 +311,8 @@ fn wire_tray(window: &AppWindow, tray: &AppTray, command_tx: mpsc::Sender<Comman
         let _ = tx.send(Command::NextAll);
     });
 
-    let tx = command_tx;
     let tray_weak = tray.as_weak();
     tray.on_quit(move || {
-        let _ = tx.send(Command::Stop);
         if let Some(tray) = tray_weak.upgrade() {
             let _ = tray.hide();
         }
@@ -287,14 +329,12 @@ fn forward_events(window: &AppWindow, state: Arc<Mutex<UiState>>, event_rx: mpsc
             let _ = weak.upgrade_in_event_loop(move |window| match event {
                 Event::State { monitors, config } => {
                     let mut state = state.lock().expect("UI state poisoned");
-                    let old_selection = state.selected_id.clone();
-                    state.monitors = monitors;
-                    state.config = config;
-                    state.selected_id = old_selection
-                        .filter(|id| state.monitors.iter().any(|monitor| &monitor.id == id))
-                        .or_else(|| state.monitors.first().map(|monitor| monitor.id.clone()));
+                    let draft = state.accept_state(monitors, config);
                     update_monitor_model(&window, &state);
-                    load_selected_draft(&window, &state);
+                    if let Some(draft) = draft {
+                        render_draft(&window, &draft);
+                    }
+                    update_can_apply(&window, &state);
                     window.set_fit_index(state.config.shared_fit.index());
                     window.set_launch_at_login(state.config.launch_at_login);
                 }
@@ -327,21 +367,7 @@ fn update_monitor_model(window: &AppWindow, state: &UiState) {
 }
 
 fn load_selected_draft(window: &AppWindow, state: &UiState) {
-    let Some(id) = &state.selected_id else {
-        render_draft(window, &WallpaperDraft::Current { path: None });
-        window.set_can_apply(false);
-        return;
-    };
-    if let Some(config) = state.config.monitors.get(id) {
-        render_draft(window, &WallpaperDraft::from_mode(&config.mode));
-    } else {
-        let path = state
-            .monitors
-            .iter()
-            .find(|monitor| &monitor.id == id)
-            .and_then(|monitor| monitor.current_wallpaper.clone());
-        render_draft(window, &WallpaperDraft::Current { path });
-    }
+    render_draft(window, &state.selected_draft());
     update_can_apply(window, state);
 }
 
@@ -357,10 +383,15 @@ fn update_can_apply(window: &AppWindow, state: &UiState) {
 }
 
 fn render_draft(window: &AppWindow, draft: &WallpaperDraft) {
+    if !matches!(draft, WallpaperDraft::Slideshow { .. }) {
+        window.set_draft_slideshow_order(0);
+        window.set_draft_crossfade(false);
+        window.set_draft_crossfade_seconds("1.0".into());
+    }
+
     match draft {
         WallpaperDraft::Current { path } => {
             window.set_draft_kind(WallpaperKind::Current);
-            window.set_draft_slideshow_order(0);
             window.set_current_path(
                 path.as_ref()
                     .map(|path| path.to_string_lossy().into_owned())
@@ -375,13 +406,11 @@ fn render_draft(window: &AppWindow, draft: &WallpaperDraft) {
         }
         WallpaperDraft::Picture { path } => {
             window.set_draft_kind(WallpaperKind::Picture);
-            window.set_draft_slideshow_order(0);
             window.set_draft_picture_path(path.to_string_lossy().into_owned().into());
             set_preview_path(window, path);
         }
         WallpaperDraft::Color { value } => {
             window.set_draft_kind(WallpaperKind::Color);
-            window.set_draft_slideshow_order(0);
             window.set_draft_color(value.clone().into());
             if let Some(rgb) = draft.color_rgb() {
                 window.set_preview_color(slint::Color::from_rgb_u8(rgb[0], rgb[1], rgb[2]));
@@ -392,6 +421,8 @@ fn render_draft(window: &AppWindow, draft: &WallpaperDraft) {
             interval_value,
             interval_unit,
             order,
+            crossfade,
+            crossfade_seconds,
         } => {
             window.set_draft_kind(WallpaperKind::Slideshow);
             window.set_draft_slideshow_folder(folder.to_string_lossy().into_owned().into());
@@ -400,6 +431,8 @@ fn render_draft(window: &AppWindow, draft: &WallpaperDraft) {
                 IntervalUnit::Minutes => 0,
                 IntervalUnit::Hours => 1,
             });
+            window.set_draft_crossfade(*crossfade);
+            window.set_draft_crossfade_seconds(crossfade_seconds.clone().into());
             window.set_draft_slideshow_order(match order {
                 SlideshowOrder::DateAdded => 0,
                 SlideshowOrder::Random => 1,
@@ -432,6 +465,8 @@ fn draft_from_window(window: &AppWindow) -> WallpaperDraft {
             } else {
                 IntervalUnit::Minutes
             },
+            crossfade: window.get_draft_crossfade(),
+            crossfade_seconds: window.get_draft_crossfade_seconds().to_string(),
             order: if window.get_draft_slideshow_order() == 1 {
                 SlideshowOrder::Random
             } else {
@@ -439,5 +474,75 @@ fn draft_from_window(window: &AppWindow) -> WallpaperDraft {
             },
         },
         WallpaperKind::Current => WallpaperDraft::Current { path: None },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{MonitorConfig, SlideshowTransition};
+
+    #[test]
+    fn slideshow_advances_keep_the_current_wallpaper_draft() {
+        let mode = WallpaperMode::Slideshow {
+            folder: "photos".into(),
+            interval_seconds: 300,
+            order: SlideshowOrder::DateAdded,
+            transition: SlideshowTransition::Disabled,
+        };
+        let mut config = AppConfig::default();
+        for id in ["one", "two"] {
+            config.monitors.insert(
+                id.into(),
+                MonitorConfig {
+                    mode: mode.clone(),
+                    current_image: Some("first.jpg".into()),
+                    remaining_shuffle_deck: Vec::new(),
+                },
+            );
+        }
+        let mut monitors = ["one", "two"]
+            .into_iter()
+            .map(|id| MonitorInfo {
+                id: id.into(),
+                name: id.into(),
+                detail: String::new(),
+                current_wallpaper: Some("first.jpg".into()),
+                available: true,
+            })
+            .collect::<Vec<_>>();
+        let mut state = UiState::default();
+        assert!(
+            state
+                .accept_state(monitors.clone(), config.clone())
+                .is_some()
+        );
+
+        for index in [1, 0] {
+            let monitor = &mut monitors[index];
+            monitor.current_wallpaper = Some("next.jpg".into());
+            let saved = config.monitors.get_mut(&monitor.id).unwrap();
+            saved.current_image = monitor.current_wallpaper.clone();
+            saved.remaining_shuffle_deck = vec!["later.jpg".into()];
+            assert!(
+                state
+                    .accept_state(monitors.clone(), config.clone())
+                    .is_none()
+            );
+        }
+
+        let WallpaperMode::Slideshow { transition, .. } =
+            &mut config.monitors.get_mut("one").unwrap().mode
+        else {
+            unreachable!();
+        };
+        *transition = SlideshowTransition::Crossfade { duration_ms: 2000 };
+        assert!(matches!(
+            state.accept_state(monitors, config),
+            Some(WallpaperDraft::Slideshow {
+                crossfade: true,
+                ..
+            })
+        ));
     }
 }

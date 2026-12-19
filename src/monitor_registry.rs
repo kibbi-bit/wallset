@@ -18,19 +18,27 @@ pub struct MonitorRegistry {
 pub struct Reconciliation {
     pub topology_changed: bool,
     pub newly_connected: Vec<String>,
+    pub newly_disconnected: Vec<String>,
 }
 
 impl MonitorRegistry {
     pub fn reconcile(&mut self, monitors: Vec<Monitor>) -> Reconciliation {
         let next_ids: HashSet<_> = monitors.iter().map(|monitor| monitor.id.clone()).collect();
         let newly_connected = next_ids.difference(&self.connected_ids).cloned().collect();
+        let newly_disconnected = self.connected_ids.difference(&next_ids).cloned().collect();
         let topology_changed = next_ids != self.connected_ids;
         self.connected = monitors;
         self.connected_ids = next_ids;
         Reconciliation {
             topology_changed,
             newly_connected,
+            newly_disconnected,
         }
+    }
+
+    pub fn disconnect(&mut self, monitor_id: &str) {
+        self.connected_ids.remove(monitor_id);
+        self.connected.retain(|monitor| monitor.id != monitor_id);
     }
 
     pub fn is_connected(&self, monitor_id: &str) -> bool {

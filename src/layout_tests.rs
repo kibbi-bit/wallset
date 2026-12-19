@@ -39,6 +39,53 @@ fn footer_fits_at_opening_size() {
 }
 
 #[test]
+fn opening_height_respects_the_available_work_area() {
+    init_no_event_loop();
+    let app = AppWindow::new().unwrap();
+    app.set_available_height(600.);
+    app.set_draft_kind(WallpaperKind::Slideshow);
+    app.show().unwrap();
+    let size = app.window().size();
+    assert_eq!(size.height, 600);
+    app.window().set_size(size);
+    slint::platform::update_timers_and_animations();
+    let footer = element(&app, "AppWindow::footer");
+    assert!(footer.absolute_position().y + footer.size().height <= 600.);
+}
+
+#[test]
+fn short_windows_keep_controls_and_footer_in_view() {
+    let app = open();
+    let regular_top = element(&app, "AppWindow::footer").absolute_position().y;
+    for height in [480., 540., 600., 640., 683., 684., 720.] {
+        app.window().set_size(LogicalSize::new(720., height));
+        slint::platform::update_timers_and_animations();
+        for mode in MODES {
+            app.set_draft_kind(mode);
+            let footer = element(&app, "AppWindow::footer");
+            let top = footer.absolute_position().y;
+            assert!(
+                top + footer.size().height <= height,
+                "{mode:?} footer at {height}"
+            );
+            for kind in ["Button", "LineEdit", "ComboBox"] {
+                for control in ElementHandle::find_by_element_type_name(&app, kind) {
+                    let y = control.absolute_position().y;
+                    assert!(
+                        y >= 0. && y + control.size().height <= top,
+                        "{mode:?} {kind} at {height}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        element(&app, "AppWindow::footer").absolute_position().y,
+        regular_top
+    );
+}
+
+#[test]
 fn settings_fill_available_width_in_every_mode() {
     let app = open();
     let panel_width = || element(&app, "AppWindow::settings").size().width;

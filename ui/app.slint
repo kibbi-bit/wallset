@@ -11,10 +11,22 @@ export struct MonitorRow {
 
 export enum WallpaperKind { current, picture, color, slideshow }
 
+global WindowLayout {
+    in-out property <bool> compact;
+    out property <length> panel-padding: compact ? 8px : 18px;
+    out property <length> section-spacing: compact ? 6px : 14px;
+}
+
+component WindowRow inherits HorizontalBox {
+    padding-top: WindowLayout.compact ? 0px : self.padding;
+    padding-bottom: self.padding-top;
+    @children
+}
+
 component WallpaperModeSettings inherits VerticalBox {
     alignment: start;
     vertical-stretch: 0;
-    spacing: 10px;
+    spacing: WindowLayout.compact ? 6px : 10px;
     @children
 }
 
@@ -22,7 +34,12 @@ export component AppWindow inherits Window {
     title: "Wallset";
     icon: @image-url("../assets/wallset.svg");
     preferred-width: 820px;
-    preferred-height: 720px;
+    in property <length> available-height: 720px;
+    preferred-height: max(480px, min(720px, available-height));
+    // Slideshow needs 665px plus the bottom margin in the regular layout.
+    private property <length> compact-threshold: 684px;
+    changed available-height => { WindowLayout.compact = self.preferred-height < compact-threshold; }
+    changed height => { WindowLayout.compact = self.height < compact-threshold; }
     min-width: 720px;
     min-height: 480px;
 
@@ -61,13 +78,13 @@ export component AppWindow inherits Window {
     background: Palette.background;
 
     VerticalBox {
-        padding: 18px;
-        spacing: 14px;
+        padding: WindowLayout.panel-padding;
+        spacing: WindowLayout.section-spacing;
 
-        HorizontalBox {
+        WindowRow {
             vertical-stretch: 0;
             alignment: space-between;
-            HorizontalBox {
+            WindowRow {
                 spacing: 10px;
                 Text { text: "Wallset"; font-size: 26px; font-weight: 700; }
                 Rectangle {
@@ -84,7 +101,7 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            HorizontalBox {
+            WindowRow {
                 spacing: 8px;
                 Text { text: "Image fit"; vertical-alignment: center; }
                 ComboBox {
@@ -97,7 +114,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        HorizontalBox {
+        WindowRow {
             vertical-stretch: 1;
             spacing: 16px;
             Rectangle {
@@ -140,8 +157,8 @@ export component AppWindow inherits Window {
                 // Keep fixed-size controls from limiting the panel and window width.
                 max-width: 65535px;
                 VerticalBox {
-                    padding: 18px;
-                    spacing: 14px;
+                    padding: WindowLayout.panel-padding;
+                    spacing: WindowLayout.section-spacing;
                     Text {
                         text: root.selected-index >= 0 && root.selected-index < root.monitors.length
                             ? root.monitors[root.selected-index].name : "No monitor selected";
@@ -149,7 +166,7 @@ export component AppWindow inherits Window {
                         font-weight: 650;
                     }
 
-                    HorizontalBox {
+                    WindowRow {
                         vertical-stretch: 0;
                         alignment: start;
                         spacing: 8px;
@@ -173,7 +190,7 @@ export component AppWindow inherits Window {
 
                     if root.draft-kind == WallpaperKind.picture : WallpaperModeSettings {
                         Text { text: "Wallpaper image"; font-weight: 600; }
-                        HorizontalBox {
+                        WindowRow {
                             LineEdit {
                                 text: root.draft-picture-path;
                                 edited(text) => { root.draft-picture-path = text; root.draft-changed(); }
@@ -187,7 +204,7 @@ export component AppWindow inherits Window {
 
                     if root.draft-kind == WallpaperKind.color : WallpaperModeSettings {
                         Text { text: "Solid color"; font-weight: 600; }
-                        HorizontalBox {
+                        WindowRow {
                             spacing: 12px;
                             Rectangle { width: 64px; height: 64px; border-radius: 8px; background: root.preview-color; border-width: 1px; border-color: Palette.border; }
                             VerticalBox {
@@ -199,7 +216,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
-                        HorizontalBox {
+                        WindowRow {
                             spacing: 8px;
                             for swatch in [
                                 { hex: "#111827", value: #111827 }, { hex: "#FFFFFF", value: #FFFFFF },
@@ -215,7 +232,7 @@ export component AppWindow inherits Window {
 
                     if root.draft-kind == WallpaperKind.slideshow : WallpaperModeSettings {
                         Text { text: "Wallpaper folder"; font-weight: 600; }
-                        HorizontalBox {
+                        WindowRow {
                             LineEdit {
                                 text: root.draft-slideshow-folder;
                                 edited(text) => { root.draft-slideshow-folder = text; root.draft-changed(); }
@@ -231,7 +248,7 @@ export component AppWindow inherits Window {
                             width: 180px;
                         }
                         Text { text: "Change every"; font-weight: 600; }
-                        HorizontalBox {
+                        WindowRow {
                             alignment: start;
                             spacing: 8px;
                             LineEdit {
@@ -242,7 +259,7 @@ export component AppWindow inherits Window {
                             ComboBox { model: ["minutes", "hours"]; current-index <=> root.draft-interval-unit; selected(_) => { root.draft-changed(); } width: 120px; }
                             Button { text: "Next now"; clicked => { root.next-wallpaper(); } }
                         }
-                        HorizontalBox {
+                        WindowRow {
                             spacing: 8px;
                             CheckBox {
                                 text: "Crossfade";
@@ -260,7 +277,7 @@ export component AppWindow inherits Window {
                     }
 
                     Rectangle { vertical-stretch: 1; }
-                    HorizontalBox {
+                    WindowRow {
                         vertical-stretch: 0;
                         alignment: space-between;
                         Text { text: root.status-text; color: Palette.alternate-foreground; }
@@ -274,7 +291,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        footer := HorizontalBox {
+        footer := WindowRow {
             vertical-stretch: 0;
             alignment: space-between;
             CheckBox {

@@ -68,6 +68,9 @@ pub fn run(instance: InstanceGuard) -> Result<(), Box<dyn std::error::Error>> {
     config.launch_at_login = startup::is_enabled();
 
     let window = AppWindow::new()?;
+    if let Ok(height) = available_client_height() {
+        window.set_available_height(height);
+    }
     let about = AboutWindow::new()?;
     let tray = AppTray::new()?;
     about.set_wallset_version(env!("CARGO_PKG_VERSION").into());
@@ -131,6 +134,41 @@ fn wire_about(window: &AppWindow, about: &AboutWindow, tray: &AppTray) {
             let _ = about.hide();
         }
     });
+}
+
+// Before the first show there is no native window to measure. Use the primary
+// work area for the initial preference, then let Slint follow actual resizes.
+fn available_client_height() -> windows::core::Result<f32> {
+    use windows::Win32::{
+        Foundation::RECT,
+        UI::{
+            HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem},
+            WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW, WS_OVERLAPPEDWINDOW},
+        },
+    };
+
+    let mut work = RECT::default();
+    let mut frame = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT. Both output rectangles are
+    // exclusively borrowed for the synchronous calls and contain no pointers.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut work).cast()),
+            Default::default(),
+        )?;
+        let dpi = GetDpiForSystem();
+        AdjustWindowRectExForDpi(
+            &mut frame,
+            WS_OVERLAPPEDWINDOW,
+            false,
+            Default::default(),
+            dpi,
+        )?;
+        let pixels = (work.bottom - work.top) - (frame.bottom - frame.top);
+        Ok((pixels as f32 * 96.0 / dpi as f32).floor())
+    }
 }
 
 fn watch_activation(window: &AppWindow, event: windows::Win32::Foundation::HANDLE) {

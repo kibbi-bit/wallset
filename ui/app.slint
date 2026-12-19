@@ -11,6 +11,13 @@ export struct MonitorRow {
 
 export enum WallpaperKind { current, picture, color, slideshow }
 
+component WallpaperModeSettings inherits VerticalBox {
+    alignment: start;
+    vertical-stretch: 0;
+    spacing: 10px;
+    @children
+}
+
 export component AppWindow inherits Window {
     title: "Wallset";
     icon: @image-url("../assets/wallset.svg");
@@ -164,10 +171,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.draft-kind == WallpaperKind.picture : VerticalBox {
-                        alignment: start;
-                        vertical-stretch: 0;
-                        spacing: 10px;
+                    if root.draft-kind == WallpaperKind.picture : WallpaperModeSettings {
                         Text { text: "Wallpaper image"; font-weight: 600; }
                         HorizontalBox {
                             LineEdit {
@@ -181,10 +185,7 @@ export component AppWindow inherits Window {
                         Text { text: "Supported: JPEG, PNG, BMP"; font-size: 12px; }
                     }
 
-                    if root.draft-kind == WallpaperKind.color : VerticalBox {
-                        alignment: start;
-                        vertical-stretch: 0;
-                        spacing: 10px;
+                    if root.draft-kind == WallpaperKind.color : WallpaperModeSettings {
                         Text { text: "Solid color"; font-weight: 600; }
                         HorizontalBox {
                             spacing: 12px;
@@ -212,10 +213,7 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.draft-kind == WallpaperKind.slideshow : VerticalBox {
-                        alignment: start;
-                        vertical-stretch: 0;
-                        spacing: 10px;
+                    if root.draft-kind == WallpaperKind.slideshow : WallpaperModeSettings {
                         Text { text: "Wallpaper folder"; font-weight: 600; }
                         HorizontalBox {
                             LineEdit {

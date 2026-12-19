@@ -58,6 +58,7 @@ export component AppWindow inherits Window {
         spacing: 14px;
 
         HorizontalBox {
+            vertical-stretch: 0;
             alignment: space-between;
             HorizontalBox {
                 spacing: 10px;
@@ -90,6 +91,7 @@ export component AppWindow inherits Window {
         }
 
         HorizontalBox {
+            vertical-stretch: 1;
             spacing: 16px;
             Rectangle {
                 width: 245px;
@@ -141,6 +143,8 @@ export component AppWindow inherits Window {
                     }
 
                     HorizontalBox {
+                        vertical-stretch: 0;
+                        alignment: start;
                         spacing: 8px;
                         Button { text: "Picture"; clicked => { root.draft-kind = WallpaperKind.picture; root.draft-changed(); } }
                         Button { text: "Color"; clicked => { root.draft-kind = WallpaperKind.color; root.draft-changed(); } }
@@ -161,6 +165,8 @@ export component AppWindow inherits Window {
                     }
 
                     if root.draft-kind == WallpaperKind.picture : VerticalBox {
+                        alignment: start;
+                        vertical-stretch: 0;
                         spacing: 10px;
                         Text { text: "Wallpaper image"; font-weight: 600; }
                         HorizontalBox {
@@ -169,13 +175,15 @@ export component AppWindow inherits Window {
                                 edited(text) => { root.draft-picture-path = text; root.draft-changed(); }
                                 horizontal-stretch: 1;
                             }
-                            Button { text: "Browse…"; clicked => { root.choose-picture(); } }
+                            Button { horizontal-stretch: 0; text: "Browse…"; clicked => { root.choose-picture(); } }
                         }
                         Image { source: root.preview-image; height: 110px; image-fit: contain; }
                         Text { text: "Supported: JPEG, PNG, BMP"; font-size: 12px; }
                     }
 
                     if root.draft-kind == WallpaperKind.color : VerticalBox {
+                        alignment: start;
+                        vertical-stretch: 0;
                         spacing: 10px;
                         Text { text: "Solid color"; font-weight: 600; }
                         HorizontalBox {
@@ -205,6 +213,8 @@ export component AppWindow inherits Window {
                     }
 
                     if root.draft-kind == WallpaperKind.slideshow : VerticalBox {
+                        alignment: start;
+                        vertical-stretch: 0;
                         spacing: 10px;
                         Text { text: "Wallpaper folder"; font-weight: 600; }
                         HorizontalBox {
@@ -213,7 +223,7 @@ export component AppWindow inherits Window {
                                 edited(text) => { root.draft-slideshow-folder = text; root.draft-changed(); }
                                 horizontal-stretch: 1;
                             }
-                            Button { text: "Browse…"; clicked => { root.choose-folder(); } }
+                            Button { horizontal-stretch: 0; text: "Browse…"; clicked => { root.choose-folder(); } }
                         }
                         Text { text: "Order"; font-weight: 600; }
                         ComboBox {
@@ -224,6 +234,7 @@ export component AppWindow inherits Window {
                         }
                         Text { text: "Change every"; font-weight: 600; }
                         HorizontalBox {
+                            alignment: start;
                             spacing: 8px;
                             LineEdit {
                                 text: root.draft-interval-value;
@@ -252,6 +263,7 @@ export component AppWindow inherits Window {
 
                     Rectangle { vertical-stretch: 1; }
                     HorizontalBox {
+                        vertical-stretch: 0;
                         alignment: space-between;
                         Text { text: root.status-text; color: Palette.alternate-foreground; }
                         Button {
@@ -265,6 +277,7 @@ export component AppWindow inherits Window {
         }
 
         HorizontalBox {
+            vertical-stretch: 0;
             alignment: space-between;
             CheckBox {
                 text: "Start Wallset with Windows";
